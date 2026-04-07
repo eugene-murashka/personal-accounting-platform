@@ -1,59 +1,104 @@
-## Что включить сейчас (без реального AOT)
+## ZenMoney Worker
 
-В файл проекта воркера (`.csproj`) добавь:
+Background worker service for syncing data from the ZenMoney API.
 
-```xml
-<PropertyGroup>
-  <!-- Анализ совместимости с trimming/AOT, но без AOT-публикации -->
-  <IsAotCompatible>true</IsAotCompatible>
-  <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-  <IsTrimmable>true</IsTrimmable>
+The service authenticates with a personal API token (Bearer token), sends periodic requests to `POST /v8/diff/`, and logs sync progress.
 
-  <!-- Пока НЕ включаем -->
-  <PublishAot>false</PublishAot>
-  <PublishTrimmed>false</PublishTrimmed>
-</PropertyGroup>
+## Features
+
+- Typed `HttpClient` for ZenMoney API integration
+- Bearer token authentication from secure configuration sources
+- Scheduled polling using `BackgroundService` + `PeriodicTimer`
+- Environment-based configuration (`appsettings`, user secrets, CI/CD secrets)
+
+## Project Structure
+
+- `ZenMoney.Worker/Program.cs` - DI container and `HttpClient` setup
+- `ZenMoney.Worker/Worker.cs` - scheduled execution loop
+- `ZenMoney.Worker/ZenMoney/ZenMoneyClient.cs` - API client implementation
+- `ZenMoney.Worker/ZenMoney/Contracts.cs` - request/response DTOs
+- `ZenMoney.Worker/ZenMoney/ZenMoneySettings.cs` - strongly typed settings
+
+## Configuration
+
+### `appsettings.json`
+
+```json
+{
+  "ZenMoney": {
+    "BaseUrl": "https://api.zenmoney.ru/",
+    "IntervalMinutes": 5
+  }
+}
 ```
 
-### Сделать предупреждения “блокирующими” (рекомендуется)
+### Required secret
 
-Чтобы не пропускать проблемы, добавь:
+The token must be provided via a secure source:
 
-```xml
-<PropertyGroup>
-  <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2027;IL2029;IL2055;IL3050;IL3053;IL3056</WarningsAsErrors>
-</PropertyGroup>
-```
+- key: `ZenMoney:Token`
+- value: your ZenMoney Bearer token
 
-Это наиболее частые коды по trim/AOT-рискам.  
-(Если будет слишком “жестко”, временно убери `WarningsAsErrors`, но лучше оставить.)
+## Local Development
 
----
-
-## Как проверять в CI/локально
-
-Гони сборку с анализом:
+### 1. Set user secret
 
 ```bash
-dotnet build -c Release
+dotnet user-secrets set "ZenMoney:Token" "your-token" --project .\src\services\zenmoney-worker\ZenMoney.Worker
 ```
 
-И периодически проверяй реальную publish-проверку (без включения в проде):
+### 2. Verify secrets
 
 ```bash
-dotnet publish -c Release -r linux-x64 /p:PublishAot=true
+dotnet user-secrets list --project .\src\services\zenmoney-worker\ZenMoney.Worker
 ```
 
-Если publish падает — исправляешь заранее, пока проект еще не в AOT.
+### 3. Run service
 
----
-
-## Когда решишь реально перейти на AOT
-
-Просто поменяешь:
-
-```xml
-<PublishAot>true</PublishAot>
+```bash
+dotnet run --project .\src\services\zenmoney-worker\ZenMoney.Worker
 ```
 
-и оставишь остальной “гигиенический” набор как есть.
+## Production and CI/CD
+
+Do not store tokens in repository files.
+
+Use one of the following secret providers:
+
+- GitHub Actions Secrets (for CI pipelines)
+- Cloud secret managers (Azure Key Vault, AWS Secrets Manager, etc.)
+- Secure host-level environment variables
+
+The application reads configuration from the standard .NET configuration pipeline, so `ZenMoney:Token` can come from any secure provider.
+
+## API Request Example
+
+The worker sends requests in this format:
+
+```http
+POST https://api.zenmoney.ru/v8/diff/
+Content-Type: application/json
+Authorization: Bearer <token>
+
+{
+  "currentClientTimestamp": 0,
+  "serverTimestamp": 0
+}
+```
+
+## Build and Validation
+
+```bash
+dotnet build .\src\services\zenmoney-worker\ZenMoney.Worker\ZenMoney.Worker.csproj
+```
+
+## Troubleshooting
+
+- `401 Unauthorized`: check `ZenMoney:Token` value and token validity.
+- No periodic calls: check `ZenMoney:IntervalMinutes` and application logs.
+- Base URL issues: ensure `ZenMoney:BaseUrl` is `https://api.zenmoney.ru/`.
+
+## Notes
+
+- Current implementation starts from `currentClientTimestamp = 0` and `serverTimestamp = 0`.
+- For production-grade sync, persist `serverTimestamp` between restarts (file/database).
