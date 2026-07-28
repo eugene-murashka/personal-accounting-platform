@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="src/services/Transactions.Api/Transactions.Api.csproj" Id="feb68d78-f563-4138-83d7-a98ab6cdb867" />
   <Project Path="src/services/zenmoney-worker/ZenMoney.Worker/ZenMoney.Worker.csproj" Id="a63d20a7-c0a2-4707-b409-88a08517a1e4" />
 </Solution>
