@@ -1,16 +1,53 @@
 namespace ZenMoney.Worker;
 
-public class Worker(ILogger<Worker> logger) : BackgroundService
+using Microsoft.Extensions.Options;
+using ZenMoney.Worker.ZenMoneyApi;
+
+public class Worker(
+    ILogger<Worker> logger,
+    ZenMoneyClient zenMoneyClient,
+    IOptions<ZenMoneySettings> settings) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var interval = TimeSpan.FromMinutes(Math.Max(1, settings.Value.IntervalMinutes));
+        using var timer = new PeriodicTimer(interval);
+
+        long currentClientTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        // TODO: In the future, store this variable in a database to persist state across restarts.
+        long serverTimestamp = 0;
+
         while (!stoppingToken.IsCancellationRequested)
         {
-            if (logger.IsEnabled(LogLevel.Information))
+            try
             {
-                logger.LogInformation("Worker running at: {time}", DateTimeOffset.Now);
+                var diff = await zenMoneyClient.GetDiffAsync(
+                    currentClientTimestamp,
+                    serverTimestamp,
+                    stoppingToken);
+
+                if (diff is not null)
+                {
+                    serverTimestamp = diff.ServerTimestamp;
+                    logger.LogInformation(
+                        "ZenMoney diff pulled. serverTimestamp={serverTimestamp}",
+                        serverTimestamp);
+                }
             }
-            await Task.Delay(1000, stoppingToken);
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "ZenMoney diff request failed");
+            }
+
+            var hasNextTick = await timer.WaitForNextTickAsync(stoppingToken);
+            if (!hasNextTick)
+            {
+                break;
+            }
         }
     }
 }
