@@ -2,7 +2,7 @@
 
 Open-source personal finance platform with Zenmoney synchronization, custom expense analytics, and CI/CD-first development.
 
-> Status: MVP in progress
+> Status: MVP in progress — Spendmap is deployable via Docker Compose; backend storage is next.
 
 ## Goals
 
@@ -13,37 +13,78 @@ Open-source personal finance platform with Zenmoney synchronization, custom expe
 
 ## MVP Scope
 
-- Zenmoney ingest service
-- MongoDB-based storage and reconciliation
-- REST API for querying and updates
-- Angular frontend for dashboard and filtering
-- Automated unit and integration tests in CI
+- Zenmoney ingest worker (scheduled diff sync)
+- PostgreSQL storage with upsert/reconciliation
+- REST API for querying and metadata updates
+- Angular frontend (Spendmap) for dashboard and filtering
+- Automated unit and integration tests in CI (planned)
+
+## Repository layout
+
+```text
+personal-accounting-platform/
+  docker-compose.yml          # Spendmap + optional Postgres
+  .env.example                # copy to .env on the server (not committed)
+  src/
+    frontend/spendmap/        # Angular app
+    services/
+      zenmoney-worker/        # background sync from Zenmoney API
+      Transactions.Api/       # ASP.NET Web API (scaffold)
+```
 
 ## Architecture (high level)
 
-- `ingest-service`: fetches data from Zenmoney API
-- `storage-service`: persists and updates transaction data in MongoDB
-- `api-service`: serves data to UI and accepts metadata updates
-- `frontend`: Angular application
+- `zenmoney-worker`: fetches incremental diffs from Zenmoney API on a timer
+- `storage` (in progress): persists and upserts entities in PostgreSQL
+- `Transactions.Api`: serves data to the UI and accepts metadata updates
+- `spendmap`: Angular SPA
 - `pdf-ai-service` (planned): extracts transactions from PDF via LLM API
 
 ## Tech Stack
 
-- ASP.NET Web API
-- Angular
-- MongoDB
-- RabbitMQ (planned)
+- ASP.NET (.NET 10)
+- Entity Framework Core + PostgreSQL (planned for storage layer)
+- Angular 22 (Spendmap)
 - Docker / Docker Compose
-- GitHub Actions
+- GitHub Actions (planned)
+
+RabbitMQ may be added later for event-driven ingestion; the current MVP path is worker → PostgreSQL.
+
+## Deployment (VPS)
+
+Manual deploy first: `git pull` on the server, then Docker Compose.
+
+1. Clone to `/opt/apps/personal-accounting-platform` (or another fixed path).
+2. Copy secrets: `cp .env.example .env` and set at least `POSTGRES_PASSWORD` if using the database profile.
+3. Start the frontend:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. Optionally start PostgreSQL (not exposed publicly):
+
+   ```bash
+   docker compose --profile data up -d
+   ```
+
+Spendmap listens on `${SPENDMAP_PORT:-80}`. Ensure the host firewall allows HTTP (e.g. UFW `80/tcp`).
+
+Update after a push:
+
+```bash
+git pull
+docker compose up -d --build
+```
 
 ## Roadmap
 
-- [ ] Stage 0: repository setup, CI skeleton, project docs
-- [ ] Stage 1: storage service + MongoDB model
-- [ ] Stage 2: Zenmoney ingest + scheduled sync
-- [ ] Stage 3: API + Angular dashboard
+- [x] Stage 0: monorepo layout, Dockerfiles, Compose for Spendmap
+- [ ] Stage 1: PostgreSQL model + EF Core + persist sync state and entities
+- [ ] Stage 2: Zenmoney worker writes to DB (idempotent upsert)
+- [ ] Stage 3: Transactions API + Spendmap dashboard wired to real data
 - [ ] Stage 4: PDF/AI extraction and reconciliation
-- [ ] Stage 5: hardening (security, monitoring, performance)
+- [ ] Stage 5: CI/CD (GitHub Actions), HTTPS reverse proxy, hardening
 
 ## Contributing
 
